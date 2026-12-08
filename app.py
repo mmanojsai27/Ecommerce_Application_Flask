@@ -1,3 +1,5 @@
+from hashlib import sha256
+
 from mysql.connector import errorcode
 from pathlib import Path
 import re
@@ -12,9 +14,10 @@ import sys
 import bcrypt
 from mysql.connector import Error,errorcode
 from utils import send_verification_email,generate_otp, otp_hash
-from database.utilsDB import get_active_products,get_product_by_id,get_product_categories
+from database.utilsDB import get_active_products,get_product_by_id,get_product_categories,create_pending_order,get_customer_orders
 import secrets
 from decimal import Decimal
+
 
 load_dotenv(Path(__file__).with_name(".env"))
 app = Flask(__name__)
@@ -346,6 +349,39 @@ def view_cart():
     return render_template("user/cart.html", cart_token=session["cart_token"],
                             items=items, 
                             total=total)
+
+@app.route('/orders', methods=['POST'])
+def place_order():
+    """For Placing an order from the cart."""
+    user_id = session.get("id")
+    if not user_id:
+        return redirect(url_for("login"))
+    cart = session.get("cart", {})
+    if not cart:
+        flash("Add a product before placing an order.", "info")
+        return redirect(url_for("view_cart"))
+    expected_token = session.get("cart_token")
+    submitted_token = request.form.get("cart_token", "")
+    if not expected_token or not secrets.compare_digest(
+        expected_token.encode("utf-8"),
+        submitted_token.encode("utf-8")
+    ):
+        abort(400)
+    checkout_key = sha256(expected_token.encode("utf-8")).hexdigest()
+    try:
+        order_id = create_pending_order(user_id, checkout_key, cart)
+    except ValueError as error:
+        flash(str(error), "warning")
+        return redirect(url_for("view_cart"))
+    except Error:
+        app.logger.exception("Could not create order for user %s", user_id)
+        flash("Could not place the order. Please try again.", "danger")
+        return redirect(url_for("view_cart"))
+    session.pop("cart", None)
+    session.pop("cart_token", None)
+    return redirect(url_for("order_confirmation",
+                            order_id=order_id))
+
 
 @app.route("/logout")
 def logout():
