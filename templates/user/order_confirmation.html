@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}Order #{{ order.id }} | ShopZone{% endblock %}
+
+{% block content %}
+<section class="container py-5">
+    <h1>Order #{{ order.id }}</h1>
+    <p>Order status: {{ order.status }}</p>
+    <p>Total: ₹{{ "%.2f"|format(order.total) }}</p>
+    <a href="{{ url_for('products') }}" class="btn btn-outline-dark">
+        Continue Shopping
+    </a>
+</section>
+{% endblock %}
