@@ -14,13 +14,15 @@ import sys
 import bcrypt
 from mysql.connector import Error,errorcode
 from utils import send_verification_email,generate_otp, otp_hash
-from database.utilsDB import get_active_products,get_product_by_id,get_product_categories,create_pending_order,get_customer_orders
+from database.utilsDB import get_active_products,get_product_by_id,get_product_categories,create_pending_order,get_customer_order
 import secrets
 from decimal import Decimal
+from payment import checkout
 
 
 load_dotenv(Path(__file__).with_name(".env"))
 app = Flask(__name__)
+app.register_blueprint(checkout)
 app.secret_key = os.getenv("OTP_SECRET")        
 if not app.secret_key:
     raise RuntimeError("Set SCCRET_KEY in .env before " \
@@ -369,7 +371,7 @@ def place_order():
         abort(400)
     checkout_key = sha256(expected_token.encode("utf-8")).hexdigest()
     try:
-        order_id = create_pending_order(user_id, checkout_key, cart)
+        order_id = create_pending_order(user_id, cart, checkout_key)
     except ValueError as error:
         flash(str(error), "warning")
         return redirect(url_for("view_cart"))
@@ -381,6 +383,26 @@ def place_order():
     session.pop("cart_token", None)
     return redirect(url_for("order_confirmation",
                             order_id=order_id))
+
+#Route for orders with id 
+@app.route('/orders/<int:order_id>/confirmation')
+def order_confirmation(order_id):
+    user_id = session.get("id")
+    if not user_id:
+        return redirect(url_for('login'))
+    try:
+        order = get_customer_order(order_id,user_id)
+    except Error:
+        app.logger.exception("Could not load order %s",
+                             order_id)
+        abort(503)
+    if order is None:
+        abort(404)
+    if "payment_token" not in session:
+        session["payment_token"] = secrets.token_urlsafe(32)
+    return render_template("user/order_confirmation.html",
+                           order=order,
+                           payment_token=session["payment_token"])
 
 
 @app.route("/logout")
