@@ -176,7 +176,7 @@ def create_pending_order(user_id,cart,checkout_key):
                     existing_order = cursor.fetchone()
                     if existing_order is None:
                         raise
-                    return existing_order['ORDER_ID']
+                    return existing_order['ORDERID']
             order_id = cursor.lastrowid
             for product_key,quantity in cart.items():
                 product_id = int(product_key)
@@ -186,7 +186,7 @@ def create_pending_order(user_id,cart,checkout_key):
                     """,(product_id,),
                 )
                 product = cursor.fetchone()
-                if product is None or product['SALESPRICE'] is None:
+                if product is None or product['SALEPRICE'] is None:
                     raise ValueError("A product in your cart is no longer available for purchase.")
                 if not 1 <= quantity <= (product['QUANTITY'] or 0):
                     raise ValueError(
@@ -217,11 +217,12 @@ def get_customer_orders(order_id,user_id):
                                       buffered=True) as cursor:
                 cursor.execute(
                  """SELECT o.ORDERID as id, o.STATUS as status,
-                 ROUND(SUM(d.SUBTOTAL),2) AS total
-                    FROM ORDERS AS o
-                    JOIN ORDER_DETAILS AS d ON d.ORDERID = o.ORDERID
-                    WHERE o.ORDERID = %s AND o.USERID = %s
-                    GROUP BY o.ORDERID,o.STATUS
-                    """,(order_id,user_id),
+                 o.RAZORPAY_PAYMENT_ID as payment_id,
+                 SUM(d.SUBTOTAL) as total
+                 FROM ORDERS o
+                 JOIN ORDER_DETAILS d ON d.ORDERID = o.ORDERID
+                 WHERE o.ORDERID = %s AND o.USERID = %s
+                 GROUP BY o.ORDERID,o.STATUS,o.RAZORPAY_PAYMENT_ID
+                 """,(order_id,user_id),
                 )
                 return cursor.fetchone()
