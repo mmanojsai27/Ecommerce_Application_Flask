@@ -14,7 +14,7 @@ import sys
 import bcrypt
 from mysql.connector import Error,errorcode
 from utils import send_verification_email,generate_otp, otp_hash
-from database.utilsDB import get_active_products,get_product_by_id,get_product_categories,create_pending_order,get_customer_order
+from database.utilsDB import get_active_products,get_product_by_id,get_product_categories,create_pending_order,get_customer_orders
 import secrets
 from decimal import Decimal
 from payment import checkout
@@ -391,7 +391,7 @@ def order_confirmation(order_id):
     if not user_id:
         return redirect(url_for('login'))
     try:
-        order = get_customer_order(order_id,user_id)
+        order = get_customer_orders(order_id,user_id)
     except Error:
         app.logger.exception("Could not load order %s",
                              order_id)
