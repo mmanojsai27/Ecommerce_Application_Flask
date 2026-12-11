@@ -154,59 +154,99 @@ def get_product_categories():
 
 #Create functions for proceeding orders
 def create_pending_order(user_id,cart,checkout_key):
-    """Pending orders"""
+    """Create pending orders"""
+
     with DatabaseConnection() as connection:
         connection.start_transaction()
+
         try:
-            with connection.cursor(dictionary=True,buffered=True) as cursor:
+            with connection.cursor(
+                dictionary=True,
+                buffered=True
+            ) as cursor:
+
                 try:
                     cursor.execute(
-                        """INSERT INTO ORDERS(USERID,STATUS,CHECKOUT_KEY)
-                        VALUES(%s,'PENDING',%s)""",
-                        (user_id,checkout_key),)
+                        """
+                        INSERT INTO ORDERS(USERID, STATUS, CHECKOUT_KEY)
+                        VALUES(%s, 'PENDING', %s)
+                        """,
+                        (user_id, checkout_key)
+                    )
+
                 except IntegrityError as error:
                     if error.errno != errorcode.ER_DUP_ENTRY:
                         raise
+
                     connection.rollback()
+
                     cursor.execute(
-                        """SELECT ORDERID FROM ORDERS 
-                        WHERE CHECKOUT_KEY = %s AND USERID = %s""",
-                        (checkout_key,user_id,)
+                        """
+                        SELECT ORDERID FROM ORDERS
+                        WHERE CHECKOUT_KEY = %s AND USERID = %s
+                        """,
+                        (checkout_key, user_id)
                     )
+
                     existing_order = cursor.fetchone()
+
                     if existing_order is None:
                         raise
+
                     return existing_order['ORDERID']
-            order_id = cursor.lastrowid
-            for product_key,quantity in cart.items():
-                product_id = int(product_key)
-                cursor.execute(
-                    """SELECT PRODUCTNAME,SALEPRICE,QUANTITY FROM PRODUCTS
-                    WHERE PRODUCTID = %s AND IS_ACTIVE = TRUE
-                    """,(product_id,),
-                )
-                product = cursor.fetchone()
-                if product is None or product['SALEPRICE'] is None:
-                    raise ValueError("A product in your cart is no longer available for purchase.")
-                if not 1 <= quantity <= (product['QUANTITY'] or 0):
-                    raise ValueError(
-                        f"Check the avilable quantity for \
-                        {product['PRODUCTNAME']} and try again."
+
+                order_id = cursor.lastrowid
+
+                # Process cart products
+                for product_key, quantity in cart.items():
+
+                    product_id = int(product_key)
+
+                    cursor.execute(
+                        """
+                        SELECT PRODUCTNAME, SALEPRICE, QUANTITY
+                        FROM PRODUCTS
+                        WHERE PRODUCTID = %s
+                        AND IS_ACTIVE = TRUE
+                        """,
+                        (product_id,)
                     )
-                price = Decimal(str(product['SALEPRICE'])).quantize(
-                    Decimal('0.01')
-                )
-                if price <= 0:
-                    raise ValueError(
-                        f"Check the price for {product['PRODUCTNAME']} and try again."
+
+                    product = cursor.fetchone()
+
+                    if product is None or product['SALEPRICE'] is None:
+                        raise ValueError(
+                            "A product in your cart is no longer available."
+                        )
+
+                    if not 1 <= quantity <= (product['QUANTITY'] or 0):
+                        raise ValueError(
+                            f"Check available quantity for "
+                            f"{product['PRODUCTNAME']}."
+                        )
+
+                    price = Decimal(
+                        str(product['SALEPRICE'])
+                    ).quantize(Decimal('0.01'))
+
+                    if price <= 0:
+                        raise ValueError(
+                            f"Invalid price for {product['PRODUCTNAME']}."
+                        )
+
+                    cursor.execute(
+                        """
+                        INSERT INTO ORDER_DETAILS(
+                            ORDERID, PRODUCTID, QUANTITY, PRICE
+                        )
+                        VALUES(%s, %s, %s, %s)
+                        """,
+                        (order_id, product_id, quantity, price)
                     )
-                cursor.execute(
-                    """INSERT INTO ORDER_DETAILS(ORDERID,PRODUCTID,QUANTITY,PRICE)
-                    VALUES(%s,%s,%s,%s)
-                    """,(order_id,product_id,quantity,price),
-                )
+
             connection.commit()
             return order_id
+
         except Exception:
             connection.rollback()
             raise
