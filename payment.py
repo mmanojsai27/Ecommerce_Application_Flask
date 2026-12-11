@@ -134,3 +134,63 @@ def start_payment(order_id):
         "razorpay_order_id":gateway_order_id,
         "amount":amount,
         "currency":"INR",}
+
+@checkout.post("/orders/<int:order_id>/payment/verify")
+def verify_payment(order_id):
+    user_id = checkout_user()
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        abort(400, description="Invalid payment response.")
+
+    payment_id = payload.get("razorpay_payment_id")
+    signature = payload.get("razorpay_signature")
+
+    if (
+        not isinstance(payment_id, str)
+        or not re.fullmatch(r"pay_[A-Za-z0-9]+", payment_id)
+        or not isinstance(signature, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", signature)
+    ):
+        abort(400, description="Invalid payment response.")
+
+    with DatabaseConnection() as connection:
+        connection.start_transaction()
+
+        with connection.cursor(dictionary=True, buffered=True) as cursor:
+            order = lock_customer_order(cursor, order_id, user_id)
+            gateway_order_id = order["RAZORPAY_ORDER_ID"]
+
+            if not gateway_order_id or payload.get("razorpay_order_id") != gateway_order_id:
+                abort(400, description="The payment belongs to a different order.")
+
+            _, key_secret = razorpay_keys()
+            expected = hmac.new(
+                key_secret.encode("utf-8"),
+                f"{gateway_order_id}|{payment_id}".encode("utf-8"),
+                "sha256",
+            ).hexdigest()
+
+            if not hmac.compare_digest(expected, signature):
+                abort(400, description="Payment signature verification failed.")
+
+            if order["RAZORPAY_PAYMENT_ID"] == payment_id:
+                return {"paid": True}
+
+            if order["RAZORPAY_PAYMENT_ID"]:
+                abort(409, description="This order already has a recorded payment.")
+
+            if order["STATUS"] != "PENDING":
+                abort(409, description="This order is unavailable for payment.")
+
+            payment = razorpay_request("GET", f"/payments/{payment_id}")
+            if payment.get("id") != payment_id:
+                abort(409, description="Razorpay returned a different payment.")
+
+            if payment.get("status") == "authorized":
+                abort(409, description="Payment is processing. Check again shortly.")
+
+            save_captured_payment(cursor, order_id, order, payment)
+
+        connection.commit()
+
+    return {"paid": True}
