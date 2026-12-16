@@ -10,6 +10,9 @@
     {% if order.payment_id %}
     <p class="text-success fw-bold">Payment verified · Paid</p>
     <p>Payment reference: {{ order.payment_id }}</p>
+    <a href="{{ url_for('order_invoice', order_id=order.id) }}" class="btn btn-primary">
+    View Invoice
+    </a>
 {% elif order.status == "PENDING" %}
     <p>Payment status: Awaiting payment</p>
 
