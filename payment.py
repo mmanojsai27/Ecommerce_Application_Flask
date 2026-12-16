@@ -31,8 +31,7 @@ def razorpay_keys():
 
 def razorpay_request(method,path,data=None):
     response = requests.request(
-        method,
-        f"{RAZORPAY_API}/{path}",
+        method,f"{RAZORPAY_API}{path}",
         json=data,auth=razorpay_keys(),
         timeout=(3,10),)
     response.raise_for_status()
@@ -48,33 +47,34 @@ def checkout_user():
         expected.encode("utf-8"),submitted.encode("utf-8")
     ):
         abort(403,
-              description="Refresh the order page and try again")
+              description="Refresh the Order Page and try again")
     return user_id
 
 def lock_customer_order(cursor,order_id,user_id):
     cursor.execute(
         """SELECT STATUS,RAZORPAY_ORDER_ID,RAZORPAY_PAYMENT_ID,
-        PAYMENT_AMOUNT_PAISE FROM ORDERS WHERE ORDERID = %s AND USERID = %s
-        FOR UPDATE""",(order_id,user_id),
+        PAYMENT_AMOUNT_PAISE FROM ORDERS WHERE ORDERID = %s
+        AND USERID = %s FOR UPDATE""",(order_id,user_id),
     )
-    order = cursor.fetchone()
+    order= cursor.fetchone()
     if order is None:
-        abort(404,description="Order not found")
+        abort(404,description ="order not found")
     return order
 
 def save_captured_payment(cursor,order_id,order,payment):
     if (
-        payment.get("status") != "captured" or
-        payment.get("amount") != order["RAZORPAY_ORDER_ID"]
+        payment.get('status') != "captured" or
+        payment.get("order_id") != order["RAZORPAY_ORDER_ID"]
         or payment.get("amount") != order["PAYMENT_AMOUNT_PAISE"]
         or payment.get("currency") != "INR"
     ):
-        abort(409,description="Payment Capture could not be confirmed")
-        cursor.execute(
-            """UPDATE ORDERS SET RAZORPAY_PAYMENT_ID = %s 
-            WHERE ORDERID = %s""",(payment["id"],order_id),
-        )
-@checkout.post("/order/<int:order_id>/payment/start")
+        abort(409,"Payment Capture could not be confirmed")
+    cursor.execute(
+        """
+        UPDATE ORDERS SET RAZORPAY_PAYMENT_ID = %s,
+        STATUS='PLACED' WHERE ORDERID = %s
+        """,(payment["id"],order_id),)
+@checkout.post("/orders/<int:order_id>/payment/start")
 def start_payment(order_id):
     user_id = checkout_user()
     with DatabaseConnection() as connection:
@@ -112,7 +112,7 @@ def start_payment(order_id):
                     """,(order_id,)
                 )
                 total = cursor.fetchone()["total"]
-                if total is None or total<=0:
+                if total is None or total <= 0:
                     abort(409,description="This order has invalid total")
                 amount = int(total*100)
                 gateway_order = razorpay_request(
@@ -124,16 +124,18 @@ def start_payment(order_id):
                 gateway_order_id = gateway_order["id"]
                 cursor.execute(
                     """UPDATE ORDERS 
-                    SET RAZORPAY_ORDER_ID = %s,PAYMENT_AMOUNT_PAISE = %s
-                    WHERE ORDERID = %s""",(gateway_order_id,amount,order_id),
+                    SET RAZORPAY_ORDER_ID = %s,
+                    PAYMENT_AMOUNT_PAISE=%s
+                    WHERE ORDERID = %s""",
+                    (gateway_order_id,amount,order_id),
                 )
-        connection.commit()
-    return {
-        "paid": False,
-        "key":razorpay_keys()[0],
-        "razorpay_order_id":gateway_order_id,
-        "amount":amount,
-        "currency":"INR",}
+            connection.commit()
+        return {
+            "paid":False,
+            "key":razorpay_keys()[0],
+            "razorpay_order_id":gateway_order_id,
+            "amount":amount,
+            "currency":"INR",}
 
 @checkout.post("/orders/<int:order_id>/payment/verify")
 def verify_payment(order_id):
