@@ -14,15 +14,16 @@ import sys
 import bcrypt
 from mysql.connector import Error,errorcode
 from utils import send_verification_email,generate_otp, otp_hash
-from database.utilsDB import get_active_products,get_product_by_id,get_product_categories,create_pending_order,get_customer_orders
+from database.utilsDB import get_active_products,get_product_by_id,get_product_categories,create_pending_order,get_customer_order
 import secrets
 from decimal import Decimal
 from payment import checkout
-
-
+from database.utilsDB import get_customer_orders,get_order_invoice_items
 load_dotenv(Path(__file__).with_name(".env"))
+from admin import admin
 app = Flask(__name__)
 app.register_blueprint(checkout)
+app.register_blueprint(admin)
 app.secret_key = os.getenv("OTP_SECRET")        
 if not app.secret_key:
     raise RuntimeError("Set SCCRET_KEY in .env before " \
@@ -173,6 +174,8 @@ def login():
     session["name"] = user["username"]
     session["email"] = user["email"]
     session["role"] = role
+    if role == "ADMIN":
+        return redirect(url_for("admin.dashboard"))
     return redirect(url_for("products"))
 
 @app.route("/products")
@@ -391,7 +394,7 @@ def order_confirmation(order_id):
     if not user_id:
         return redirect(url_for('login'))
     try:
-        order = get_customer_orders(order_id,user_id)
+        order = get_customer_order(order_id,user_id)
     except Error:
         app.logger.exception("Could not load order %s",
                              order_id)
@@ -403,6 +406,31 @@ def order_confirmation(order_id):
     return render_template("user/order_confirmation.html",
                            order=order,
                            payment_token=session["payment_token"])
+
+#orders and invoice routes
+@app.get("/orders")
+def order_history():
+    user_id = session.get("id")
+    if not user_id:
+        return redirect(url_for("login"))
+    orders = get_customer_orders(user_id)
+    return render_template("user/order_history.html",
+                           orders=orders)
+
+@app.get('/orders/<int:order_id>/invoice')
+def order_invoice(order_id):
+    user_id = session.get("id")
+    if not user_id:
+        return redirect(url_for("login"))
+    order = get_customer_order(order_id,user_id)
+    if not order or not order["payment_id"]:
+        abort(404)
+    items = get_order_invoice_items(order_id,user_id)
+    if not items:
+        abort(404)
+    return render_template("user/invoice.html",
+                           order=order,
+                           items=items)
 
 
 @app.route("/logout")
