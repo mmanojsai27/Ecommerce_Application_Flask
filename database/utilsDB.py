@@ -10,7 +10,7 @@ class AuthQueries:
         with DatabaseConnection() as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    """
+                    """ 
                     INSERT INTO USERS(USERNAME,EMAIL,
                     PHONE,HASHPASSWORD,ROLE,IS_VERIFIED)
                     VALUES(%s,%s,%s,%s,"USER",FALSE)
