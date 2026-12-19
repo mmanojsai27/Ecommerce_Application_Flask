@@ -140,7 +140,7 @@ def save_captured_payment(cursor, order_id, order, payment):
         update orders
         set
             razorpay_payment_id = %s,
-            status = 'placed'
+            status = 'PLACED'
         where orderid = %s
         """,
         (payment["id"], order_id)
@@ -172,7 +172,7 @@ def start_payment(order_id):
             if order["razorpay_payment_id"]:
                 return {"paid": True}
 
-            if order["status"] != "pending":
+            if order["status"] != "PENDING":
                 abort(
                     409,
                     description="This order is unavailable for payment"
